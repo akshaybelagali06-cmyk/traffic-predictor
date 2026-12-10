@@ -2,7 +2,7 @@
 
 import math
 import sys
-from bisect import bisect_right
+from bisect import bisect_left
 from numbers import Real
 from pathlib import Path
 from typing import Any, Sequence, TypedDict
@@ -358,11 +358,11 @@ def _distance_meters(
     return 2 * earth_radius_meters * math.asin(math.sqrt(haversine))
 
 
-def sample_points(
+def sample_indices(
     coords: Sequence[Sequence[float]],
     every_meters: float = 200,
-) -> list[tuple[float, float]]:
-    """Sample a route at even intervals, preserving GeoJSON ``(lon, lat)`` order."""
+) -> list[int]:
+    """Return indices near regular distance intervals along GeoJSON coordinates."""
     if (
         isinstance(every_meters, bool)
         or not isinstance(every_meters, Real)
@@ -379,7 +379,7 @@ def sample_points(
     if len(coords) == 0:
         return []
 
-    points = []
+    points: list[tuple[float, float]] = []
     for point in coords:
         if (
             not isinstance(point, Sequence)
@@ -387,17 +387,14 @@ def sample_points(
             or len(point) < 2
         ):
             raise ValueError("Each coordinate must contain longitude and latitude.")
-        longitude, latitude = point[0], point[1]
-        _validate_lat_lon((latitude, longitude), "route coordinate")
-        points.append((float(longitude), float(latitude)))
+        latitude, longitude = _validate_lat_lon(
+            (point[1], point[0]),
+            "route coordinate",
+        )
+        points.append((longitude, latitude))
 
-    points = [
-        point
-        for index, point in enumerate(points)
-        if index == 0 or point != points[index - 1]
-    ]
     if len(points) == 1:
-        return points
+        return [0]
 
     cumulative_distances = [0.0]
     for first, second in zip(points, points[1:]):
@@ -407,39 +404,33 @@ def sample_points(
 
     total_distance = cumulative_distances[-1]
     if total_distance == 0:
-        return [points[0]]
+        return [0, len(points) - 1]
 
     sample_interval = every_meters
     if total_distance >= 30_000:
         sample_interval = max(sample_interval, total_distance / 399)
 
+    sampled_indices = [0]
     interval_count = int(total_distance // sample_interval)
-    sample_distances = [
-        index * sample_interval for index in range(interval_count + 1)
-    ]
-    if not math.isclose(sample_distances[-1], total_distance, abs_tol=1e-8):
-        sample_distances.append(total_distance)
-    else:
-        sample_distances[-1] = total_distance
-
-    sampled_points: list[tuple[float, float]] = []
-    for distance in sample_distances:
-        segment_index = min(
-            bisect_right(cumulative_distances, distance) - 1,
-            len(points) - 2,
-        )
-        segment_start = cumulative_distances[segment_index]
-        segment_length = (
-            cumulative_distances[segment_index + 1] - segment_start
-        )
-        fraction = (distance - segment_start) / segment_length
-        first = points[segment_index]
-        second = points[segment_index + 1]
-        sampled_points.append(
-            (
-                first[0] + (second[0] - first[0]) * fraction,
-                first[1] + (second[1] - first[1]) * fraction,
+    for interval_index in range(1, interval_count + 1):
+        target_distance = interval_index * sample_interval
+        if target_distance >= total_distance:
+            break
+        right_index = bisect_left(cumulative_distances, target_distance)
+        candidates = [
+            index
+            for index in (right_index - 1, right_index)
+            if sampled_indices[-1] < index < len(points) - 1
+        ]
+        if candidates:
+            closest_index = min(
+                candidates,
+                key=lambda index: abs(
+                    cumulative_distances[index] - target_distance
+                ),
             )
-        )
+            if closest_index != sampled_indices[-1]:
+                sampled_indices.append(closest_index)
 
-    return sampled_points
+    sampled_indices.append(len(points) - 1)
+    return sampled_indices

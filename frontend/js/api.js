@@ -104,7 +104,7 @@ export async function getAreaHeatmap(bounds, hour, weather) {
   return result.heat_points;
 }
 
-/** Resolve a clicked map coordinate to a readable place name. */
+/** Resolve browser-provided coordinates to a readable place name. */
 export async function reverseGeocode(latitude, longitude) {
   const query = new URLSearchParams({
     lat: String(latitude),

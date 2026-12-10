@@ -14,9 +14,7 @@ import {
   getTopCongestionSegments,
   initializeMap,
   setLocationMarker,
-  setMapPickHandler,
   setMapMoveEndHandler,
-  setMarkerDragHandler,
   showUserLocation,
 } from "./map.js";
 
@@ -61,7 +59,6 @@ let currentRoutes = [];
 let selectedRouteIndex = 0;
 const selectedMatches = { source: null, destination: null };
 const placeAlternatives = { source: [], destination: [] };
-const selectedCoordinates = { source: null, destination: null };
 const selectedPlaceLabels = { source: "", destination: "" };
 const reverseRequestIds = { source: 0, destination: 0 };
 let hourUpdateTimer = null;
@@ -72,7 +69,6 @@ let cityHeatmapEnabled = false;
 let cityHeatmapTimer = null;
 let cityHeatmapRequestId = 0;
 let hourlyChart;
-let nextMapPick = "source";
 
 /** Update the displayed hour and the filled portion of its slider. */
 function updateHourDisplay() {
@@ -213,7 +209,6 @@ function showPlaceMatch(field, displayName, alternatives) {
     option.className = "alternative-option";
     option.textContent = match.display_name;
     option.addEventListener("click", () => {
-      selectedCoordinates[field] = null;
       selectedMatches[field] = {
         lat: match.lat,
         lon: match.lon,
@@ -242,7 +237,6 @@ function hidePlaceFeedback(field) {
 function clearPlaceMatch(field) {
   reverseRequestIds[field] += 1;
   selectedMatches[field] = null;
-  selectedCoordinates[field] = null;
   selectedPlaceLabels[field] = "";
   placeAlternatives[field] = [];
   hidePlaceFeedback(field);
@@ -252,15 +246,6 @@ function clearPlaceMatch(field) {
 /** Display the places selected by the server, including available alternatives. */
 function showResolvedPlaces(prediction) {
   for (const field of ["source", "destination"]) {
-    if (selectedCoordinates[field]) {
-      showPlaceMatch(
-        field,
-        selectedPlaceLabels[field] || prediction[`${field}_resolved`],
-        [],
-      );
-      continue;
-    }
-
     const alternatives = prediction[`${field}_alternatives`];
     showPlaceMatch(
       field,
@@ -270,68 +255,50 @@ function showResolvedPlaces(prediction) {
   }
 }
 
-/** Reverse-geocode a map pick, then optionally refresh the current route. */
-async function resolveMapLocation(field, position, shouldPredict) {
-  const coordinates = { lat: position.lat, lon: position.lng };
-  const requestId = ++reverseRequestIds[field];
-  selectedCoordinates[field] = coordinates;
-  selectedMatches[field] = null;
-  placeAlternatives[field] = [];
-  selectedPlaceLabels[field] = "Finding place…";
-  locationFeedback[field].matched.textContent = "Matched: Finding place…";
-  locationFeedback[field].matched.hidden = false;
-  locationFeedback[field].toggle.hidden = true;
-  locationFeedback[field].list.replaceChildren();
-  locationFeedback[field].list.hidden = true;
+/** Reverse-geocode the browser location and use coordinates only as a fallback. */
+async function setSourceFromCoordinates(coordinates) {
+  const field = "source";
+  const requestId = ++reverseRequestIds.source;
+  const feedback = locationFeedback.source;
+  selectedMatches.source = null;
+  placeAlternatives.source = [];
+  selectedPlaceLabels.source = "Finding place…";
+  feedback.matched.textContent = "Matched: Finding place…";
+  feedback.matched.hidden = false;
+  feedback.toggle.hidden = true;
+  feedback.list.replaceChildren();
+  feedback.list.hidden = true;
   setLocationMarker(field, [coordinates.lat, coordinates.lon]);
 
-  let reverseError = "";
   try {
     const place = await reverseGeocode(coordinates.lat, coordinates.lon);
-    if (requestId !== reverseRequestIds[field]) {
+    if (requestId !== reverseRequestIds.source) {
       return;
     }
-    locationFeedback[field].input.value = place.short_name;
+    selectedMatches.source = {
+      lat: coordinates.lat,
+      lon: coordinates.lon,
+      display_name: place.display_name,
+    };
+    feedback.input.value = place.short_name;
     showPlaceMatch(field, place.short_name, []);
   } catch {
-    if (requestId !== reverseRequestIds[field]) {
+    if (requestId !== reverseRequestIds.source) {
       return;
     }
     const coordinateLabel =
       `${coordinates.lat.toFixed(5)}, ${coordinates.lon.toFixed(5)}`;
-    locationFeedback[field].input.value = coordinateLabel;
+    selectedMatches.source = {
+      lat: coordinates.lat,
+      lon: coordinates.lon,
+      display_name: coordinateLabel,
+    };
+    feedback.input.value = coordinateLabel;
     showPlaceMatch(field, coordinateLabel, []);
-    reverseError =
-      "Couldn't find a nearby place name. The selected coordinates are still available.";
-  }
-
-  if (reverseError) {
-    errorMessage.textContent = reverseError;
+    errorMessage.textContent =
+      "Couldn't find a place name for your location. Its coordinates will be used.";
     errorMessage.hidden = false;
   }
-  if (
-    shouldPredict &&
-    sourceInput.value.trim() &&
-    destinationInput.value.trim()
-  ) {
-    form.requestSubmit();
-    if (reverseError) {
-      errorMessage.textContent = reverseError;
-      errorMessage.hidden = false;
-    }
-  }
-}
-
-/** Fill source and destination from successive map clicks. */
-function handleMapClick(position) {
-  const field = nextMapPick;
-  nextMapPick = field === "source" ? "destination" : "source";
-  resolveMapLocation(field, position, false);
-}
-
-/** Re-run the route prediction after an endpoint marker is dragged. */
-function handleMarkerDrag(field, position) {
-  resolveMapLocation(field, position, true);
 }
 
 /** Use the browser's current position as the starting point. */
@@ -339,7 +306,7 @@ async function useMyLocation() {
   errorMessage.hidden = true;
   if (!navigator.geolocation) {
     errorMessage.textContent =
-      "Your browser doesn't support location access. Choose a start point on the map instead.";
+      "Your browser doesn't support location access. Enter a starting point manually.";
     errorMessage.hidden = false;
     return;
   }
@@ -361,13 +328,8 @@ async function useMyLocation() {
     const { latitude, longitude } = position.coords;
     const coordinates = [latitude, longitude];
 
-    nextMapPick = "destination";
     showUserLocation(coordinates);
-    await resolveMapLocation(
-      "source",
-      { lat: latitude, lng: longitude },
-      false,
-    );
+    await setSourceFromCoordinates({ lat: latitude, lon: longitude });
   } catch (error) {
     if (
       typeof error === "object" &&
@@ -376,10 +338,10 @@ async function useMyLocation() {
       error.code === 1
     ) {
       errorMessage.textContent =
-        "Location permission was denied. Allow location access or choose a start point on the map.";
+        "Location permission was denied. Allow access or enter a starting point manually.";
     } else {
       errorMessage.textContent =
-        "We couldn't determine your location. Check your device settings or choose a start point on the map.";
+        "We couldn't determine your location. Check your device settings or enter a starting point manually.";
     }
     errorMessage.hidden = false;
   } finally {
@@ -391,15 +353,11 @@ async function useMyLocation() {
   }
 }
 
-/** Swap both the visible inputs and the coordinates used for routing. */
+/** Swap the visible inputs and any place matches selected for them. */
 function swapLocations() {
   [sourceInput.value, destinationInput.value] = [
     destinationInput.value,
     sourceInput.value,
-  ];
-  [selectedCoordinates.source, selectedCoordinates.destination] = [
-    selectedCoordinates.destination,
-    selectedCoordinates.source,
   ];
   [selectedMatches.source, selectedMatches.destination] = [
     selectedMatches.destination,
@@ -415,10 +373,10 @@ function swapLocations() {
   ];
 
   for (const field of ["source", "destination"]) {
-    if (selectedCoordinates[field]) {
+    if (selectedMatches[field]) {
       setLocationMarker(field, [
-        selectedCoordinates[field].lat,
-        selectedCoordinates[field].lon,
+        selectedMatches[field].lat,
+        selectedMatches[field].lon,
       ]);
     } else {
       clearLocationMarker(field);
@@ -693,9 +651,7 @@ function scheduleHourPrediction() {
 hourInput.value = String(new Date().getHours());
 updateHourDisplay();
 initializeMap();
-setMapPickHandler(handleMapClick);
 setMapMoveEndHandler(() => scheduleCityHeatmapRefresh());
-setMarkerDragHandler(handleMarkerDrag);
 
 hourInput.addEventListener("input", () => {
   updateHourDisplay();
@@ -735,9 +691,8 @@ form.addEventListener("submit", async (event) => {
 
   try {
     const input = {
-      source: selectedCoordinates.source || sourceInput.value.trim(),
-      destination:
-        selectedCoordinates.destination || destinationInput.value.trim(),
+      source: sourceInput.value.trim(),
+      destination: destinationInput.value.trim(),
       hour: Number(hourInput.value),
       weather: weatherInput.value,
     };

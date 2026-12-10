@@ -8,51 +8,55 @@ import requests
 from backend.services import routing
 
 
-def test_sample_points_keeps_route_endpoints_and_even_spacing() -> None:
-    """Short routes are sampled at the requested interval in lon/lat order."""
-    coordinates = [(0.0, 0.0), (0.01, 0.0)]
+def test_sample_indices_keep_endpoints_and_follow_distance_intervals() -> None:
+    """Sampling returns geometry indices near the requested distance intervals."""
+    coordinates = [(index * 0.0001, 0.0) for index in range(101)]
 
-    points = routing.sample_points(coordinates, every_meters=200)
+    indices = routing.sample_indices(coordinates, every_meters=200)
 
-    assert points[0] == coordinates[0]
-    assert points[-1] == coordinates[-1]
-    assert len(points) > 2
+    assert indices[0] == 0
+    assert indices[-1] == len(coordinates) - 1
+    assert indices == sorted(set(indices))
     distances = [
-        routing._distance_meters(first, second)
-        for first, second in zip(points, points[1:])
+        routing._distance_meters(coordinates[first], coordinates[second])
+        for first, second in zip(indices, indices[1:])
     ]
-    assert all(distance <= 200.01 for distance in distances)
+    assert all(abs(distance - 200) <= 12 for distance in distances[:-1])
 
 
-def test_sample_points_caps_long_route_to_about_400_samples() -> None:
+def test_sample_indices_caps_long_route_to_about_400_samples() -> None:
     """Long routes increase the interval to keep the sample count bounded."""
-    coordinates = [(0.0, 0.0), (5.0, 0.0)]
+    coordinates = [
+        (index * 0.0005, 0.0)
+        for index in range(10_001)
+    ]
 
-    points = routing.sample_points(coordinates)
+    indices = routing.sample_indices(coordinates)
 
-    assert points[0] == coordinates[0]
-    assert points[-1] == coordinates[-1]
-    assert 2 <= len(points) <= 400
+    assert indices[0] == 0
+    assert indices[-1] == len(coordinates) - 1
+    assert 2 <= len(indices) <= 400
 
 
-def test_sample_points_handles_empty_and_single_point_routes() -> None:
-    """Empty and single-point routes do not need interpolation."""
-    assert routing.sample_points([]) == []
-    assert routing.sample_points([(77.59, 12.97)]) == [(77.59, 12.97)]
+def test_sample_indices_handles_empty_and_single_point_routes() -> None:
+    """Empty and single-point routes do not need sampling."""
+    assert routing.sample_indices([]) == []
+    assert routing.sample_indices([(77.59, 12.97)]) == [0]
+    assert routing.sample_indices([(77.59, 12.97), (77.59, 12.97)]) == [0, 1]
 
 
 @pytest.mark.parametrize("interval", [0, -1, math.inf, math.nan, True])
-def test_sample_points_rejects_invalid_intervals(interval: object) -> None:
+def test_sample_indices_rejects_invalid_intervals(interval: object) -> None:
     """Sampling intervals must be finite positive numbers."""
     with pytest.raises(ValueError, match="every_meters"):
-        routing.sample_points([(0.0, 0.0)], interval)  # type: ignore[arg-type]
+        routing.sample_indices([(0.0, 0.0)], interval)  # type: ignore[arg-type]
 
 
 @pytest.mark.parametrize("coordinates", [[(181.0, 0.0)], [(0.0, 91.0)], [(1.0,)]])
-def test_sample_points_rejects_invalid_route_coordinates(coordinates: object) -> None:
+def test_sample_indices_rejects_invalid_route_coordinates(coordinates: object) -> None:
     """Malformed or out-of-range route coordinates are rejected."""
     with pytest.raises(ValueError):
-        routing.sample_points(coordinates)  # type: ignore[arg-type]
+        routing.sample_indices(coordinates)  # type: ignore[arg-type]
 
 
 def test_geocode_reports_network_errors(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -80,3 +84,42 @@ def test_get_routes_rejects_invalid_coordinates() -> None:
     """Invalid route endpoints are rejected before an OSRM request."""
     with pytest.raises(ValueError, match="src"):
         routing.get_routes((91.0, 0.0), (12.0, 77.0))
+
+
+def test_get_routes_requests_full_geojson_geometry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """OSRM is asked for the complete road geometry in GeoJSON format."""
+    request_options: dict[str, object] = {}
+    payload = {
+        "code": "Ok",
+        "routes": [
+            {
+                "geometry": {
+                    "coordinates": [[77.0, 12.0], [77.1, 12.1]],
+                },
+                "distance": 15_000,
+                "duration": 900,
+            }
+        ],
+    }
+
+    def return_route(
+        url: str,
+        params: dict[str, str],
+        service_name: str,
+        headers: dict[str, str] | None = None,
+    ) -> object:
+        assert "/route/v1/driving/" in url
+        assert service_name == "OSRM"
+        assert headers is None
+        request_options.update(params)
+        return payload
+
+    monkeypatch.setattr(routing, "_request_json", return_route)
+
+    routes = routing.get_routes((12.0, 77.0), (12.1, 77.1))
+
+    assert request_options["overview"] == "full"
+    assert request_options["geometries"] == "geojson"
+    assert routes[0]["coordinates"] == [(77.0, 12.0), (77.1, 12.1)]

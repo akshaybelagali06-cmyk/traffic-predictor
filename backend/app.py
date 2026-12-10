@@ -23,7 +23,7 @@ from backend.services.routing import (
     geocode,
     get_routes,
     reverse_geocode,
-    sample_points,
+    sample_indices,
 )
 
 
@@ -295,52 +295,76 @@ def predict_route() -> Response | tuple[Response, int]:
         route_results = []
         for route in routes:
             route_coordinates = route["coordinates"]
-            sampled_coordinates = sample_points(route_coordinates)
-            if not sampled_coordinates:
+            sampled_indices = sample_indices(route_coordinates)
+            if not sampled_indices:
                 raise RoutingServiceError("OSRM returned a route with no coordinates.")
 
-            prediction_points = [
+            route_lat_lon = [
                 (latitude, longitude)
-                for longitude, latitude in sampled_coordinates
+                for longitude, latitude in route_coordinates
             ]
+            sampled_lat_lon = [
+                route_lat_lon[index]
+                for index in sampled_indices
+            ]
+            prediction_points = list(sampled_lat_lon)
             scores = predict_congestion(
                 prediction_points,
                 hour,
                 day_of_week,
                 weather,
             )
-            sampled_lat_lon = [
-                [latitude, longitude]
-                for longitude, latitude in sampled_coordinates
-            ]
             smoothed_scores = []
             for index in range(len(scores)):
                 window = scores[max(0, index - 1):index + 2]
                 smoothed_scores.append(sum(window) / len(window))
-            segments = []
-            for index in range(len(sampled_lat_lon) - 1):
+            merged_segments: list[
+                tuple[list[list[float]], float, str, int]
+            ] = []
+            for index, (start, end) in enumerate(
+                zip(sampled_indices, sampled_indices[1:])
+            ):
                 segment_score = (
                     smoothed_scores[index] + smoothed_scores[index + 1]
                 ) / 2
-                segments.append(
-                    {
-                        "from": sampled_lat_lon[index],
-                        "to": sampled_lat_lon[index + 1],
-                        "score": segment_score,
-                        "level": congestion_level(segment_score),
-                    }
-                )
+                segment_level = congestion_level(segment_score)
+                segment_path = [
+                    [round(latitude, 5), round(longitude, 5)]
+                    for latitude, longitude in route_lat_lon[start:end + 1]
+                ]
+                if merged_segments and merged_segments[-1][2] == segment_level:
+                    previous_path, previous_score, level, count = merged_segments[-1]
+                    previous_path.extend(segment_path[1:])
+                    merged_segments[-1] = (
+                        previous_path,
+                        (previous_score * count + segment_score) / (count + 1),
+                        level,
+                        count + 1,
+                    )
+                else:
+                    merged_segments.append(
+                        (segment_path, segment_score, segment_level, 1)
+                    )
+
+            segments = [
+                {
+                    "path": merged_segment[0],
+                    "score": merged_segment[1],
+                    "level": merged_segment[2],
+                }
+                for merged_segment in merged_segments
+            ]
 
             average_congestion = sum(scores) / len(scores)
             base_duration = route["duration_min"]
             route_results.append(
                 {
                     "coordinates": [
-                        [longitude, latitude]
-                        for longitude, latitude in route_coordinates
+                        [round(latitude, 5), round(longitude, 5)]
+                        for latitude, longitude in route_lat_lon
                     ],
                     "heat_points": [
-                        [latitude, longitude, score]
+                        [round(latitude, 5), round(longitude, 5), score]
                         for (latitude, longitude), score in zip(
                             sampled_lat_lon, scores
                         )
@@ -376,8 +400,22 @@ def predict_route() -> Response | tuple[Response, int]:
             "routes": route_results,
             "source_resolved": source_location["display_name"],
             "destination_resolved": destination_location["display_name"],
-            "source_alternatives": source_location["alternatives"],
-            "destination_alternatives": destination_location["alternatives"],
+            "source_alternatives": [
+                {
+                    **match,
+                    "lat": round(match["lat"], 5),
+                    "lon": round(match["lon"], 5),
+                }
+                for match in source_location["alternatives"]
+            ],
+            "destination_alternatives": [
+                {
+                    **match,
+                    "lat": round(match["lat"], 5),
+                    "lon": round(match["lon"], 5),
+                }
+                for match in destination_location["alternatives"]
+            ],
         }
     )
 

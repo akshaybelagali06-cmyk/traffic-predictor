@@ -829,8 +829,7 @@ input[type="range"]::-moz-range-thumb {
   margin-top: 7px;
 }
 
-.legend-dot,
-.map-hint-dot {
+.legend-dot {
   display: inline-block;
   width: 9px;
   height: 9px;
@@ -847,30 +846,6 @@ input[type="range"]::-moz-range-thumb {
 
 .legend-high {
   background: var(--red);
-}
-
-.map-hint {
-  position: absolute;
-  z-index: 400;
-  top: 19px;
-  left: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 12px;
-  border: 1px solid rgb(224 230 237 / 90%);
-  border-radius: 8px;
-  background: rgb(255 255 255 / 95%);
-  box-shadow: 0 3px 12px rgb(28 43 67 / 10%);
-  color: #5e6b80;
-  font-size: 11px;
-}
-
-.map-hint-dot {
-  width: 7px;
-  height: 7px;
-  background: #2f70e8;
-  box-shadow: 0 0 0 3px #e6efff;
 }
 
 .city-heatmap-control {
@@ -1043,9 +1018,4 @@ input[type="range"]::-moz-range-thumb {
     bottom: 14px;
   }
 
-  .map-hint {
-    top: 12px;
-    left: 12px;
-    max-width: calc(100% - 24px);
-  }
 }

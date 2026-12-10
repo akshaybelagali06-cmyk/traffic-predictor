@@ -148,6 +148,11 @@ Example route request:
 `{"lat": 12.97, "lon": 77.59}`. `hour` is 0–23, `day_of_week` is 0–6
 (Monday–Sunday), and `weather` is `clear`, `rain`, or `fog`.
 
+Route `coordinates`, heat-point coordinates, and each segment's `path` use
+`[latitude, longitude]` rounded to five decimal places. Segment paths follow
+the full OSRM road geometry; adjacent segments with the same congestion level
+are merged after smoothing scores across three sampled points.
+
 Example area-heatmap request:
 
 ```json

@@ -4,8 +4,6 @@ let map;
 let routeLayers = [];
 let activeHeatLayer;
 let areaHeatLayer;
-let mapPickHandler;
-let markerDragHandler;
 let mapMoveEndHandler;
 let userLocationMarker;
 const locationMarkers = { source: null, destination: null };
@@ -40,11 +38,6 @@ export function initializeMap() {
       mapMoveEndHandler();
     }
   });
-  map.on("click", (event) => {
-    if (typeof mapPickHandler === "function") {
-      mapPickHandler(event.latlng);
-    }
-  });
 
   L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
@@ -52,16 +45,6 @@ export function initializeMap() {
   }).addTo(map);
 
   window.setTimeout(() => map.invalidateSize(), 0);
-}
-
-/** Register the callback used when the user clicks the map. */
-export function setMapPickHandler(handler) {
-  mapPickHandler = handler;
-}
-
-/** Register the callback used after a draggable endpoint marker is moved. */
-export function setMarkerDragHandler(handler) {
-  markerDragHandler = handler;
 }
 
 /** Register the callback used when the visible map area changes. */
@@ -118,7 +101,7 @@ export function clearAreaHeatmap() {
   }
 }
 
-/** Create or reposition a draggable source or destination marker. */
+/** Create or reposition a non-draggable source or destination marker. */
 export function setLocationMarker(field, coordinates) {
   if (!map) {
     throw new Error("The map is not ready yet.");
@@ -127,16 +110,11 @@ export function setLocationMarker(field, coordinates) {
   if (!locationMarkers[field]) {
     const label = field === "source" ? "Starting point" : "Destination";
     const marker = L.marker(coordinates, {
-      draggable: true,
+      draggable: false,
       title: label,
     })
       .bindPopup(label)
       .addTo(map);
-    marker.on("dragend", () => {
-      if (typeof markerDragHandler === "function") {
-        markerDragHandler(field, marker.getLatLng());
-      }
-    });
     locationMarkers[field] = marker;
     return;
   }
@@ -167,7 +145,7 @@ export function showUserLocation(coordinates) {
   map.setView(coordinates, Math.max(map.getZoom(), 14));
 }
 
-/** Remove one draggable endpoint marker when its text input is edited. */
+/** Remove one endpoint marker when its text input is edited. */
 export function clearLocationMarker(field) {
   const marker = locationMarkers[field];
   if (map && marker) {
@@ -200,10 +178,8 @@ export function getTopCongestionSegments(segments) {
   return segments
     .map((segment, index) => {
       if (
-        !Array.isArray(segment.from) ||
-        segment.from.length < 2 ||
-        !Array.isArray(segment.to) ||
-        segment.to.length < 2 ||
+        !Array.isArray(segment.path) ||
+        segment.path.length < 2 ||
         typeof segment.score !== "number" ||
         !Number.isFinite(segment.score)
       ) {
@@ -219,10 +195,7 @@ export function getTopCongestionSegments(segments) {
         ...segment,
         index,
         level,
-        midpoint: [
-          (segment.from[0] + segment.to[0]) / 2,
-          (segment.from[1] + segment.to[1]) / 2,
-        ],
+        midpoint: segment.path[Math.floor(segment.path.length / 2)],
       };
     })
     .sort((first, second) => second.score - first.score || first.index - second.index)
@@ -249,7 +222,7 @@ export function displayRoutes(routes, selectedIndex, onSelectRoute) {
     if (!Array.isArray(route.coordinates) || route.coordinates.length === 0) {
       throw new Error("A route does not contain map coordinates.");
     }
-    return route.coordinates.map(([longitude, latitude]) => [latitude, longitude]);
+    return route.coordinates.map(([latitude, longitude]) => [latitude, longitude]);
   });
   const route = routes[selectedIndex];
   const latLngs = routeLatLngs[selectedIndex];
@@ -263,10 +236,8 @@ export function displayRoutes(routes, selectedIndex, onSelectRoute) {
   clearRouteLayers();
   const segmentLines = route.segments.map((segment) => {
     if (
-      !Array.isArray(segment.from) ||
-      segment.from.length < 2 ||
-      !Array.isArray(segment.to) ||
-      segment.to.length < 2 ||
+      !Array.isArray(segment.path) ||
+      segment.path.length < 2 ||
       typeof segment.score !== "number" ||
       !Number.isFinite(segment.score)
     ) {
@@ -285,10 +256,7 @@ export function displayRoutes(routes, selectedIndex, onSelectRoute) {
     };
 
     return {
-      coordinates: [
-        [segment.from[0], segment.from[1]],
-        [segment.to[0], segment.to[1]],
-      ],
+      path: segment.path,
       color: colors[level],
       tooltip: `${level} · ${segment.score.toFixed(2)}`,
     };
@@ -337,7 +305,7 @@ export function displayRoutes(routes, selectedIndex, onSelectRoute) {
   routeLayers.push(routeOutline);
 
   for (const segment of segmentLines) {
-    const segmentLine = L.polyline(segment.coordinates, {
+    const segmentLine = L.polyline(segment.path, {
       color: segment.color,
       weight: 6,
       opacity: 0.98,
