@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7fb">
+    <title>TrafficFlow | Route planner</title>
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    >
+    <link rel="stylesheet" href="/css/style.css">
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="sidebar">
+        <header class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div>
+            <p class="brand-name">TrafficFlow</p>
+            <p class="brand-caption">SMART CITY ROUTING</p>
+          </div>
+        </header>
+
+        <section class="planner">
+          <p class="eyebrow">PLAN YOUR JOURNEY</p>
+          <h1>Find a smoother route</h1>
+          <p class="intro">Compare routes by predicted traffic, not just distance.</p>
+
+          <form id="route-form" class="route-form">
+            <div class="field">
+              <label for="source">Starting point</label>
+              <div class="source-input-row">
+                <div class="input-wrap">
+                  <span class="location-dot location-dot-start" aria-hidden="true"></span>
+                  <input
+                    id="source"
+                    name="source"
+                    type="text"
+                    placeholder="e.g. Majestic, Bengaluru"
+                    autocomplete="street-address"
+                    required
+                  >
+                </div>
+                <button
+                  id="use-my-location"
+                  class="location-button"
+                  type="button"
+                  aria-label="Use my location as the starting point"
+                >
+                  <span class="location-button-spinner" aria-hidden="true"></span>
+                  <span class="location-button-label">Use my location</span>
+                </button>
+              </div>
+              <p id="source-matched" class="matched-place" hidden></p>
+              <button
+                id="source-alternative-toggle"
+                class="alternative-toggle"
+                type="button"
+                hidden
+              >Not this one?</button>
+              <div id="source-alternative-list" class="alternative-list" hidden></div>
+            </div>
+
+            <div class="route-connector">
+              <span class="route-connector-line" aria-hidden="true"></span>
+              <button
+                id="swap-locations"
+                class="swap-locations"
+                type="button"
+                aria-label="Swap source and destination"
+                title="Swap source and destination"
+              >Swap</button>
+            </div>
+
+            <div class="field">
+              <label for="destination">Destination</label>
+              <div class="input-wrap">
+                <span class="location-dot location-dot-end" aria-hidden="true"></span>
+                <input
+                  id="destination"
+                  name="destination"
+                  type="text"
+                  placeholder="e.g. Indiranagar, Bengaluru"
+                  autocomplete="street-address"
+                  required
+                >
+              </div>
+              <p id="destination-matched" class="matched-place" hidden></p>
+              <button
+                id="destination-alternative-toggle"
+                class="alternative-toggle"
+                type="button"
+                hidden
+              >Not this one?</button>
+              <div id="destination-alternative-list" class="alternative-list" hidden></div>
+            </div>
+
+            <div class="field field-time">
+              <div class="field-heading">
+                <label for="hour">Departure time</label>
+                <output id="hour-value" for="hour">09:00</output>
+              </div>
+              <input id="hour" name="hour" type="range" min="0" max="23" value="9">
+              <div class="range-labels" aria-hidden="true">
+                <span>12 AM</span>
+                <span>11 PM</span>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="weather">Weather conditions</label>
+              <div class="select-wrap">
+                <select id="weather" name="weather">
+                  <option value="clear">Clear</option>
+                  <option value="rain">Rain</option>
+                  <option value="fog">Fog</option>
+                </select>
+                <span class="select-chevron" aria-hidden="true"></span>
+              </div>
+            </div>
+
+            <button id="submit-button" class="primary-button" type="submit">
+              <span class="button-spinner" aria-hidden="true"></span>
+              <span class="button-label">Predict traffic</span>
+              <span class="button-arrow" aria-hidden="true">→</span>
+            </button>
+          </form>
+
+          <p id="loading-message" class="loading-message" role="status" hidden>
+            <span class="loading-spinner" aria-hidden="true"></span>
+            Finding routes and estimating traffic…
+          </p>
+          <p id="error-message" class="error-message" role="alert" hidden></p>
+
+          <section id="route-results" class="route-results" aria-live="polite" hidden>
+            <div class="results-heading">
+              <div>
+                <p class="eyebrow">YOUR OPTIONS</p>
+                <h2 id="results-title">Route results</h2>
+              </div>
+            </div>
+            <div id="route-list" class="route-list"></div>
+            <section
+              id="hotspot-section"
+              class="hotspot-section"
+              aria-labelledby="hotspot-title"
+              hidden
+            >
+              <h3 id="hotspot-title">Highest congestion segments</h3>
+              <ol id="hotspot-list" class="hotspot-list"></ol>
+            </section>
+            <section class="hourly-forecast" aria-labelledby="hourly-forecast-title">
+              <div class="hourly-forecast-heading">
+                <h3 id="hourly-forecast-title">Best time to leave</h3>
+                <p id="best-time-message" class="best-time-message"></p>
+              </div>
+              <p id="forecast-status" class="forecast-status" role="status" hidden></p>
+              <div class="hourly-chart-wrap">
+                <canvas
+                  id="hourly-forecast-chart"
+                  aria-label="Average predicted congestion for each hour of the day"
+                  role="img"
+                ></canvas>
+              </div>
+            </section>
+          </section>
+
+          <p class="sidebar-footnote">
+            Estimates are based on historical patterns and current route conditions.
+          </p>
+        </section>
+      </aside>
+
+      <section class="map-panel" aria-label="Route map">
+        <div id="map" role="application" aria-label="Interactive traffic and route map"></div>
+        <div class="map-legend" aria-label="Congestion level legend">
+          <p class="legend-title">Congestion</p>
+          <div class="legend-item">
+            <span class="legend-dot legend-low"></span>
+            <span>Low</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot legend-medium"></span>
+            <span>Medium</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot legend-high"></span>
+            <span>High</span>
+          </div>
+        </div>
+        <div class="map-hint" aria-hidden="true">
+          <span class="map-hint-dot"></span>
+          Click the map to set start / destination
+        </div>
+        <div class="city-heatmap-control">
+          <button
+            id="city-heatmap-toggle"
+            class="city-heatmap-toggle"
+            type="button"
+            aria-pressed="false"
+          >
+            <span class="city-heatmap-spinner" aria-hidden="true"></span>
+            <span>City heatmap</span>
+          </button>
+          <p id="city-heatmap-status" class="city-heatmap-status" role="status" hidden></p>
+        </div>
+      </section>
+    </main>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <script type="module" src="/js/ui.js"></script>
+  </body>
+</html>

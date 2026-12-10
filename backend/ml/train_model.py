@@ -223,6 +223,9 @@ def main() -> None:
     """Train both regressors, report metrics, and save the best model."""
     traffic_data = pd.read_csv(DATA_PATH)
     features = traffic_data.drop(columns=["congestion"])
+    hour_radians = 2 * np.pi * features["hour"] / 24
+    features["hour_sin"] = np.sin(hour_radians)
+    features["hour_cos"] = np.cos(hour_radians)
     features = pd.get_dummies(
         features,
         columns=["weather", "road_type"],
