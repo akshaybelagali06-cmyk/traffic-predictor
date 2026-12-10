@@ -1,0 +1,11 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Secrets / editor
+.env
+.vscode/
+.DS_Store
+*.joblib
