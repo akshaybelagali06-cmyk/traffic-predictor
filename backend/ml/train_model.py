@@ -240,10 +240,14 @@ def main() -> None:
     models = {
         "Random Forest": RandomForestRegressor(
             n_estimators=100,
+            max_depth=12,
+            min_samples_leaf=5,
             random_state=RANDOM_SEED,
             n_jobs=-1,
         ),
         "Gradient Boosting": GradientBoostingRegressor(
+            n_estimators=150,
+            max_depth=4,
             random_state=RANDOM_SEED,
         ),
     }
@@ -266,14 +270,7 @@ def main() -> None:
     best_model_name = min(results, key=lambda name: results[name]["RMSE"])
     best_model = models[best_model_name]
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(
-        {
-            "model": best_model,
-            "model_name": best_model_name,
-            "feature_columns": feature_columns,
-        },
-        MODEL_PATH,
-    )
+    joblib.dump(best_model, MODEL_PATH, compress=3)
     save_feature_importance_chart(
         feature_columns,
         best_model.feature_importances_,
@@ -281,7 +278,9 @@ def main() -> None:
         FEATURE_IMPORTANCE_PATH,
     )
     print(f"Selected {best_model_name} by lowest RMSE.")
-    print(f"Saved model and feature columns to {MODEL_PATH}")
+    model_size_mb = MODEL_PATH.stat().st_size / (1024 * 1024)
+    print(f"Saved model and feature names to {MODEL_PATH}")
+    print(f"Model file size: {model_size_mb:.2f} MB")
     print(f"Saved feature importance chart to {FEATURE_IMPORTANCE_PATH}")
 
 
